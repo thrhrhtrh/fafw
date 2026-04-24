@@ -1,0 +1,1585 @@
+-- Evasion UI Library - Complete Redesign
+-- Dark Purple/Blue Evasion Layout
+
+local Players          = game:GetService("Players")
+local HttpService      = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
+local RunService       = game:GetService("RunService")
+local TweenService     = game:GetService("TweenService")
+
+local IsMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
+local function MakeLongPress(instance, callback)
+    local holdStart, holdConn, moved
+    instance.InputBegan:Connect(function(i)
+        if i.UserInputType ~= Enum.UserInputType.Touch then return end
+        moved = false; holdStart = tick()
+        holdConn = RunService.RenderStepped:Connect(function()
+            if tick() - holdStart >= 0.45 and not moved then
+                if holdConn then holdConn:Disconnect(); holdConn = nil end
+                callback()
+            end
+        end)
+    end)
+    instance.InputEnded:Connect(function(i)
+        if i.UserInputType ~= Enum.UserInputType.Touch then return end
+        if holdConn then holdConn:Disconnect(); holdConn = nil end
+    end)
+    instance.InputChanged:Connect(function(i)
+        if i.UserInputType == Enum.UserInputType.Touch then
+            moved = true
+            if holdConn then holdConn:Disconnect(); holdConn = nil end
+        end
+    end)
+end
+
+local Library = {
+    Theme = {},
+    MenuKeybind = tostring(Enum.KeyCode.RightControl),
+    Flags = {},
+    Tween = { Time = 0.18, Style = Enum.EasingStyle.Quart, Direction = Enum.EasingDirection.Out },
+    FadeSpeed = 0.15,
+    Folders = { Directory = "Evasion", Configs = "Evasion/Configs" },
+    Pages = {}, Connections = {}, Threads = {},
+    ThemeMap = {}, ThemeItems = {}, OpenFrames = {},
+    Holder = nil, IsMobile = IsMobile,
+    Font = nil, Fonts = {}, SetFlags = {}
+}
+Library.__index = Library
+
+gethui = gethui or function() return game:GetService("CoreGui") end
+
+local LocalPlayer = Players.LocalPlayer
+local Camera      = workspace.CurrentCamera
+local Mouse       = LocalPlayer:GetMouse()
+
+local FromRGB  = Color3.fromRGB
+local FromHSV  = Color3.fromHSV
+local FromHex  = Color3.fromHex
+local RGBSeq   = ColorSequence.new
+local RGBSeqKP = ColorSequenceKeypoint.new
+local NumSeq   = NumberSequence.new
+local NumSeqKP = NumberSequenceKeypoint.new
+local U2       = UDim2.new
+local UD       = UDim.new
+local V2       = Vector2.new
+local Clamp    = math.clamp
+local Floor    = math.floor
+local TIns     = table.insert
+local TFind    = table.find
+local TRem     = table.remove
+local TConcat  = table.concat
+local TClone   = table.clone
+local TUnpack  = table.unpack
+local SFormat  = string.format
+local SFind    = string.find
+local SGSub    = string.gsub
+local SLower   = string.lower
+local SLen     = string.len
+local INew     = Instance.new
+
+-- Dark Purple/Blue Evasion Theme
+local NewTheme = {
+    Background   = FromRGB(15, 12, 28),
+    Surface      = FromRGB(22, 18, 45),
+    Surface2     = FromRGB(28, 23, 55),
+    Surface3     = FromRGB(35, 30, 65),
+    Sidebar      = FromRGB(12, 10, 25),
+    Accent       = FromRGB(120, 81, 255),
+    AccentDark   = FromRGB(80, 50, 200),
+    AccentDim    = FromRGB(40, 25, 100),
+    Text         = FromRGB(240, 238, 248),
+    TextMuted    = FromRGB(160, 150, 180),
+    TextDim      = FromRGB(80, 70, 110),
+    Border       = FromRGB(40, 35, 70),
+    BorderLight  = FromRGB(60, 50, 90),
+    TopBar       = FromRGB(18, 15, 35),
+    Element      = FromRGB(28, 23, 55),
+    ElementHover = FromRGB(35, 30, 65),
+    ["Toggle On"]  = FromRGB(120, 81, 255),
+    ["Toggle Off"] = FromRGB(28, 23, 55),
+}
+Library.Theme = TClone(NewTheme)
+
+pcall(function()
+    if not isfolder(Library.Folders.Directory) then makefolder(Library.Folders.Directory) end
+    if not isfolder(Library.Folders.Configs) then makefolder(Library.Folders.Configs) end
+end)
+
+local function GetScreenSize() return Camera.ViewportSize end
+
+Library.Font = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Regular)
+Library.Fonts["Gotham"]     = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Regular)
+Library.Fonts["GothamBold"] = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Bold)
+Library.Fonts["Montserrat"] = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Regular)
+Library.espfont = Library.Fonts["Gotham"]
+
+Library.Holder = INew("ScreenGui")
+Library.Holder.Parent = gethui()
+Library.Holder.Name = "\0"
+Library.Holder.ZIndexBehavior = Enum.ZIndexBehavior.Global
+Library.Holder.DisplayOrder = 2
+Library.Holder.IgnoreGuiInset = true
+Library.Holder.ResetOnSpawn = false
+
+Library.Unload = function(self)
+    for _, c in self.Connections do pcall(function() c:Disconnect() end) end
+    for _, t in self.Threads do pcall(function() coroutine.close(t) end) end
+    if self.Holder then self.Holder:Destroy() end
+    Library = nil
+end
+
+Library.NextFlag = function(self)
+    return SFormat("flag_%s", HttpService:GenerateGUID(false))
+end
+
+Library.Thread = function(self, Function)
+    local t = coroutine.create(Function)
+    coroutine.wrap(function() coroutine.resume(t) end)()
+    TIns(self.Threads, t)
+    return t
+end
+
+Library.Connect = function(self, Event, Callback)
+    local c = Event:Connect(Callback)
+    TIns(self.Connections, c)
+    return c
+end
+
+Library.SafeCall = function(self, Function, ...)
+    local args = {...}
+    local ok, res = pcall(Function, TUnpack(args))
+    if not ok then warn("[Evasion] " .. tostring(res)) return false end
+    return ok
+end
+
+Library.Round = function(self, Number, Float)
+    local m = 1 / (Float or 1)
+    return Floor(Number * m) / m
+end
+
+Library.GetLighterColor = function(self, Color, Inc)
+    local h, s, v = Color:ToHSV()
+    return FromHSV(h, s, Clamp(v * Inc, 0, 1))
+end
+
+Library.AddToTheme = function(self, Item, Properties)
+    local td = {Item = Item, Properties = Properties}
+    for p, v in td.Properties do
+        if type(v) == "string" then Item[p] = self.Theme[v] else Item[p] = v() end
+    end
+    TIns(self.ThemeItems, td)
+    self.ThemeMap[Item] = td
+end
+
+Library.ChangeItemTheme = function(self, Item, Properties)
+    if not self.ThemeMap[Item] then return end
+    self.ThemeMap[Item].Properties = Properties
+end
+
+Library.ChangeTheme = function(self, ThemeName, Color)
+    self.Theme[ThemeName] = Color
+    for _, item in self.ThemeItems do
+        for p, v in item.Properties do
+            if type(v) == "string" and v == ThemeName then
+                item.Item[p] = Color
+            elseif type(v) == "function" then item.Item[p] = v() end
+        end
+    end
+end
+
+local T = Library.Theme
+
+local function Corner(p, r)
+    local c = INew("UICorner"); c.CornerRadius = UD(0, r or 4); c.Parent = p; return c
+end
+local function Stroke(p, col, thick)
+    local s = INew("UIStroke"); s.Color = col or T.Border; s.Thickness = thick or 1; s.Parent = p; return s
+end
+local function Padding(p, t, b, l, r)
+    local pd = INew("UIPadding"); pd.PaddingTop = UD(0, t or 0);
+    pd.PaddingBottom = UD(0, b or 0)
+    pd.PaddingLeft = UD(0, l or 0); pd.PaddingRight = UD(0, r or 0); pd.Parent = p; return pd
+end
+local function List(p, dir, pad, ha, va)
+    local l = INew("UIListLayout"); l.FillDirection = dir or Enum.FillDirection.Vertical
+    l.Padding = UD(0, pad or 0); l.HorizontalAlignment = ha or Enum.HorizontalAlignment.Left
+    l.VerticalAlignment = va or Enum.VerticalAlignment.Top; l.SortOrder = Enum.SortOrder.LayoutOrder
+    l.Parent = p; return l
+end
+local function tw(obj, goal, t)
+    TweenService:Create(obj, TweenInfo.new(t or Library.Tween.Time, Library.Tween.Style, Library.Tween.Direction), goal):Play()
+end
+
+-- Main Window Creation
+Library.Window = function(self, Data)
+    Data = Data or {}
+    local Window = {
+        Name = Data.Name or Data.name or "Window",
+        Pages = {},
+        Items = {},
+        IsOpen = false
+    }
+    local Items = {}
+    local WW, WH = GetScreenSize()
+    local SIDEBAR_W = IsMobile and 90 or 110
+
+    Items["MainFrame"] = INew("Frame")
+    Items["MainFrame"].Parent = Library.Holder
+    Items["MainFrame"].Name = "\0"
+    Items["MainFrame"].AnchorPoint = V2(0.5, 0.5)
+    Items["MainFrame"].Position = U2(0.5, 0, 0.5, 0)
+    Items["MainFrame"].Size = U2(0, WW, 0, WH)
+    Items["MainFrame"].BorderSizePixel = 0
+    Items["MainFrame"].BackgroundColor3 = T.Background
+    Corner(Items["MainFrame"], 8)
+    Stroke(Items["MainFrame"], T.Border, 1)
+
+    local topH = IsMobile and 40 or 32
+    Items["TopBar"] = INew("Frame")
+    Items["TopBar"].Parent = Items["MainFrame"]
+    Items["TopBar"].Name = "\0"
+    Items["TopBar"].Size = U2(1, 0, 0, topH)
+    Items["TopBar"].BorderSizePixel = 0
+    Items["TopBar"].BackgroundColor3 = T.TopBar
+    Corner(Items["TopBar"], 8)
+    
+    local topBarBg = INew("Frame")
+    topBarBg.Parent = Items["TopBar"]
+    topBarBg.Position = U2(0, 0, 0.5, 0)
+    topBarBg.Size = U2(1, 0, 0.5, 0)
+    topBarBg.BorderSizePixel = 0
+    topBarBg.BackgroundColor3 = T.TopBar
+    
+    local topBarBorder = INew("Frame")
+    topBarBorder.Parent = Items["TopBar"]
+    topBarBorder.Size = U2(1, 0, 0, 1)
+    topBarBorder.Position = U2(0, 0, 1, 0)
+    topBarBorder.BorderSizePixel = 0
+    topBarBorder.BackgroundColor3 = T.Border
+
+    -- Red accent line on topbar bottom
+    local taccentLine = INew("Frame")
+    taccentLine.Parent = Items["TopBar"]
+    taccentLine.Size = U2(0.2, 0, 0, 1)
+    taccentLine.Position = U2(0, 0, 1, -1)
+    taccentLine.BorderSizePixel = 0
+    taccentLine.BackgroundColor3 = T.Accent
+
+    -- </> icon instead of dot
+    local titleIcon = INew("TextLabel")
+    titleIcon.Parent = Items["TopBar"]
+    titleIcon.FontFace = Library.Fonts["GothamBold"]
+    titleIcon.TextColor3 = T.Accent
+    titleIcon.Text = "</>"
+    titleIcon.AnchorPoint = V2(0, 0.5)
+    titleIcon.Position = U2(0, 8, 0.5, 0)
+    titleIcon.BackgroundTransparency = 1
+    titleIcon.BorderSizePixel = 0
+    titleIcon.AutomaticSize = Enum.AutomaticSize.X
+    titleIcon.Size = U2(0, 0, 0, 0)
+    titleIcon.TextSize = IsMobile and 13 or 11
+    titleIcon.BackgroundColor3 = FromRGB(255, 255, 255)
+
+    -- Pulse/blink effect
+    task.spawn(function()
+        while true do
+            tw(titleIcon, {TextTransparency = 0.15}, 0.7)
+            task.wait(0.7)
+            tw(titleIcon, {TextTransparency = 0.55}, 0.7)
+            task.wait(0.7)
+        end
+    end)
+
+    Items["Title"] = INew("TextLabel")
+    Items["Title"].Parent = Items["TopBar"]
+    Items["Title"].Name = "\0"
+    Items["Title"].FontFace = Library.Fonts["GothamBold"]
+    Items["Title"].TextColor3 = T.Text
+    Items["Title"].Text = Window.Name
+    Items["Title"].Size = U2(0, 0, 0, 14)
+    Items["Title"].AnchorPoint = V2(0, 0.5)
+    Items["Title"].BackgroundTransparency = 1
+    Items["Title"].Position = U2(0, 38, 0.5, 0)
+    Items["Title"].BorderSizePixel = 0
+    Items["Title"].AutomaticSize = Enum.AutomaticSize.X
+    Items["Title"].TextSize = IsMobile and 14 or 12
+    Items["Title"].BackgroundColor3 = FromRGB(255, 255, 255)
+
+    -- </> on the right TopBar (decorative)
+    local rightCodeTag = INew("TextLabel")
+    rightCodeTag.Parent = Items["TopBar"]
+    rightCodeTag.FontFace = Library.Fonts["GothamBold"]
+    rightCodeTag.TextColor3 = T.Accent
+    rightCodeTag.Text = "</>"
+    rightCodeTag.AnchorPoint = V2(1, 0.5)
+    rightCodeTag.Position = U2(1, -(IsMobile and 46 or 10), 0.5, 0)
+    rightCodeTag.BackgroundTransparency = 1
+    rightCodeTag.BorderSizePixel = 0
+    rightCodeTag.AutomaticSize = Enum.AutomaticSize.X
+    rightCodeTag.Size = U2(0, 0, 0, 0)
+    rightCodeTag.TextSize = IsMobile and 13 or 11
+    rightCodeTag.TextTransparency = 0.45
+    rightCodeTag.BackgroundColor3 = FromRGB(255, 255, 255)
+
+    if IsMobile then
+        local closeBtn = INew("TextButton")
+        closeBtn.Parent = Items["TopBar"]
+        closeBtn.Text = "x"
+        closeBtn.FontFace = Library.Fonts["GothamBold"]
+        closeBtn.TextColor3 = T.TextMuted
+        closeBtn.TextSize = 13
+        closeBtn.Size = U2(0, 34, 0, 34)
+        closeBtn.AnchorPoint = V2(1, 0.5)
+        closeBtn.Position = U2(1, -4, 0.5, 0)
+        closeBtn.BackgroundTransparency = 1
+        closeBtn.AutoButtonColor = false
+        closeBtn.BorderSizePixel = 0
+        closeBtn.BackgroundColor3 = FromRGB(255, 255, 255)
+        closeBtn.MouseButton1Down:Connect(function() Window:SetOpen(false) end)
+    end
+
+    local sidebar = INew("Frame")
+    sidebar.Parent = Items["MainFrame"]
+    sidebar.Name = "\0"
+    sidebar.Position = U2(0, 0, 0, topH)
+    sidebar.Size = U2(0, SIDEBAR_W, 1, -topH)
+    sidebar.BorderSizePixel = 0
+    sidebar.BackgroundColor3 = T.Sidebar
+    Corner(sidebar, 8)
+    
+    local sidebarTop = INew("Frame")
+    sidebarTop.Parent = sidebar
+    sidebarTop.Position = U2(0, 0, 0, 0)
+    sidebarTop.Size = U2(1, 0, 0, 10)
+    sidebarTop.BorderSizePixel = 0
+    sidebarTop.BackgroundColor3 = T.Sidebar
+    
+    local sidebarBorder = INew("Frame")
+    sidebarBorder.Parent = sidebar
+    sidebarBorder.Position = U2(1, 0, 0, 0)
+    sidebarBorder.Size = U2(0, 1, 1, 0)
+    sidebarBorder.BorderSizePixel = 0
+    sidebarBorder.BackgroundColor3 = T.Border
+
+    local navContainer = INew("Frame")
+    navContainer.Parent = sidebar
+    navContainer.Name = "\0"
+    navContainer.BackgroundTransparency = 1
+    navContainer.Position = U2(0, 0, 0, 8)
+    navContainer.Size = U2(1, 0, 1, -16)
+    navContainer.BorderSizePixel = 0
+    navContainer.AutomaticSize = Enum.AutomaticSize.Y
+    List(navContainer, Enum.FillDirection.Vertical, 2)
+
+    -- Search box
+    local searchFrame = INew("Frame")
+    searchFrame.Parent = sidebar
+    searchFrame.Name = "\0"
+    searchFrame.AnchorPoint = V2(0, 1)
+    searchFrame.Position = U2(0, 6, 1, -8)
+    searchFrame.Size = U2(1, -12, 0, 20)
+    searchFrame.BorderSizePixel = 0
+    searchFrame.BackgroundColor3 = T.Surface2
+    Corner(searchFrame, 3)
+    Stroke(searchFrame, T.Border, 1)
+
+    local searchBox = INew("TextBox")
+    searchBox.Parent = searchFrame
+    searchBox.Name = "\0"
+    searchBox.FontFace = Library.Font
+    searchBox.TextSize = 10
+    searchBox.TextColor3 = T.TextMuted
+    searchBox.PlaceholderColor3 = T.TextDim
+    searchBox.PlaceholderText = "search..."
+    searchBox.Text = ""
+    searchBox.BackgroundTransparency = 1
+    searchBox.BorderSizePixel = 0
+    searchBox.Position = U2(0, 18, 0, 0)
+    searchBox.Size = U2(1, -20, 1, 0)
+    searchBox.TextXAlignment = Enum.TextXAlignment.Left
+    searchBox.ClearTextOnFocus = false
+
+    local searchIcon = INew("TextLabel")
+    searchIcon.Parent = searchFrame
+    searchIcon.Name = "\0"
+    searchIcon.Text = "o"
+    searchIcon.FontFace = Library.Font
+    searchIcon.TextSize = 11
+    searchIcon.TextColor3 = T.TextDim
+    searchIcon.BackgroundTransparency = 1
+    searchIcon.Size = U2(0, 16, 1, 0)
+    searchIcon.Position = U2(0, 3, 0, 0)
+    searchIcon.BorderSizePixel = 0
+
+    Items["Content"] = INew("Frame")
+    Items["Content"].Parent = Items["MainFrame"]
+    Items["Content"].Name = "\0"
+    Items["Content"].Position = U2(0, SIDEBAR_W + 1, 0, topH)
+    Items["Content"].BackgroundTransparency = 1
+    Items["Content"].Size = U2(1, -(SIDEBAR_W + 1), 1, -topH)
+    Items["Content"].BorderSizePixel = 0
+    Items["Content"].ClipsDescendants = true
+
+    Window.Items = Items
+    Window.Debounce = false
+
+    function Window:SetCenter()
+        local cp = Items["MainFrame"].AbsolutePosition
+        task.wait()
+        Items["MainFrame"].AnchorPoint = V2(0, 0)
+        Items["MainFrame"].Position = U2(0, cp.X, 0, cp.Y)
+    end
+
+    function Window:SetOpen(Bool)
+        for _, v in Library.OpenFrames do v:SetOpen(false) end
+        if self.Debounce then return end
+        Window.IsOpen = Bool
+        self.Debounce = true
+        local frame = Items["MainFrame"]
+        
+        if Bool then
+            frame.Visible = true
+            frame.Size = U2(0, 0, 0, 0)
+            frame.BackgroundTransparency = 1
+            local t = TweenService:Create(frame, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = U2(0, WW, 0, WH), BackgroundTransparency = 0})
+            t:Play()
+            t.Completed:Connect(function()
+                frame.Size = U2(0, WW, 0, WH)
+                frame.BackgroundTransparency = 0
+                self.Debounce = false
+            end)
+        else
+            TweenService:Create(frame, TweenInfo.new(0.08, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Size = U2(0, WW * 1.02, 0, WH * 0.96)}):Play()
+            task.delay(0.09, function()
+                local t = TweenService:Create(frame, TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {Size = U2(0, 0, 0, 0), BackgroundTransparency = 1})
+                t:Play()
+                t.Completed:Connect(function()
+                    frame.Visible = false
+                    frame.Size = U2(0, WW, 0, WH)
+                    frame.BackgroundTransparency = 0
+                    self.Debounce = false
+                end)
+            end)
+        end
+    end
+
+    if not IsMobile then
+        Library:Connect(UserInputService.InputBegan, function(Input)
+            if tostring(Input.KeyCode) == Library.MenuKeybind or tostring(Input.UserInputType) == Library.MenuKeybind then
+                if not self.Debounce then
+                    Window:SetOpen(not Window.IsOpen)
+                end
+            end
+        end)
+    end
+
+    Window:SetCenter()
+    task.wait()
+    Window.IsOpen = true
+    Items["MainFrame"].Visible = true
+    Items["MainFrame"].Size = U2(0, WW, 0, WH)
+    Items["MainFrame"].BackgroundTransparency = 0
+    
+    Library.OpenFrames[Window] = Window
+    Library:CreateMobileToggle(Window)
+    
+    return setmetatable(Window, Library)
+end
+
+-- Page Creation
+Library.Page = function(self, Data)
+    Data = Data or {}
+    local Page = {
+        Window = self,
+        Name = Data.Name or Data.name or "Page",
+        Columns = Data.Columns or Data.columns or (IsMobile and 1 or 2),
+        Items = {},
+        ColumnsData = {},
+        Active = false
+    }
+    local Items = {}
+    local nav = Page.Window.Items["Content"]
+
+    Items["Tab"] = INew("TextButton")
+    Items["Tab"].Parent = nav
+    Items["Tab"].Name = "\0"
+    Items["Tab"].Text = ""
+    Items["Tab"].AutoButtonColor = false
+    Items["Tab"].BackgroundTransparency = 1
+    Items["Tab"].Size = U2(1, 0, 0, IsMobile and 32 or 26)
+    Items["Tab"].BorderSizePixel = 0
+    Items["Tab"].BackgroundColor3 = T.Surface2
+    Corner(Items["Tab"], 4)
+    
+    local navAccent = INew("Frame")
+    navAccent.Parent = Items["Tab"]
+    navAccent.Name = "\0"
+    navAccent.Size = U2(0, 3, 0.55, 0)
+    navAccent.AnchorPoint = V2(0, 0.5)
+    navAccent.Position = U2(0, 6, 0.5, 0)
+    navAccent.BackgroundColor3 = T.Accent
+    navAccent.BackgroundTransparency = 1
+    navAccent.BorderSizePixel = 0
+    Corner(navAccent, 2)
+    
+    local navDot = INew("Frame")
+    navDot.Parent = Items["Tab"]
+    navDot.Name = "\0"
+    navDot.Size = U2(0, 4, 0, 4)
+    navDot.AnchorPoint = V2(0, 0.5)
+    navDot.Position = U2(0, 12, 0.5, 0)
+    navDot.BackgroundColor3 = T.TextDim
+    navDot.BorderSizePixel = 0
+    Corner(navDot, 99)
+    
+    Items["Liner"] = navAccent
+    
+    local navLbl = INew("TextLabel")
+    navLbl.Parent = Items["Tab"]
+    navLbl.Name = "\0"
+    navLbl.FontFace = Library.Font
+    navLbl.TextColor3 = T.TextMuted
+    navLbl.Text = Page.Name
+    navLbl.TextSize = IsMobile and 12 or 11
+    navLbl.BackgroundTransparency = 1
+    navLbl.BorderSizePixel = 0
+    navLbl.AnchorPoint = V2(0, 0.5)
+    navLbl.Position = U2(0, 20, 0.5, 0)
+    navLbl.AutomaticSize = Enum.AutomaticSize.XY
+    navLbl.Size = U2(0, 0, 0, 0)
+    navLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+    Items["Page"] = INew("Frame")
+    Items["Page"].Parent = Library.Holder
+    Items["Page"].Name = "\0"
+    Items["Page"].BackgroundTransparency = 1
+    Items["Page"].Position = U2(0, 0, 0, 0)
+    Items["Page"].Visible = false
+    Items["Page"].Size = U2(1, 0, 1, 0)
+    Items["Page"].BorderSizePixel = 0
+    Items["Page"].BackgroundColor3 = FromRGB(255, 255, 255)
+    
+    local pageList = INew("UIListLayout")
+    pageList.Parent = Items["Page"]
+    pageList.Name = "\0"
+    pageList.FillDirection = Enum.FillDirection.Horizontal
+    pageList.HorizontalFlex = Enum.UIFlexAlignment.Fill
+    pageList.SortOrder = Enum.SortOrder.LayoutOrder
+    pageList.VerticalFlex = Enum.UIFlexAlignment.Fill
+
+    for i = 1, Page.Columns do
+        local col = INew("ScrollingFrame")
+        col.Parent = Items["Page"]
+        col.Name = "\0"
+        col.ScrollBarImageColor3 = T.Border
+        col.Active = true
+        col.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        col.BorderSizePixel = 0
+        col.ScrollBarThickness = IsMobile and 3 or 2
+        col.BackgroundTransparency = 1
+        col.Size = U2(0, 100, 0, 100)
+        col.CanvasSize = U2(0, 0, 0, 0)
+        col.ElasticBehavior = IsMobile and Enum.ElasticBehavior.Always or Enum.ElasticBehavior.WhenScrollable
+        
+        local padV = IsMobile and 8 or 6
+        local colPad = INew("UIPadding")
+        colPad.Parent = col
+        colPad.Name = "\0"
+        colPad.PaddingTop = UD(0, padV)
+        colPad.PaddingBottom = UD(0, padV + 2)
+        colPad.PaddingLeft = UD(0, padV)
+        colPad.PaddingRight = UD(0, padV)
+        
+        local colList = INew("UIListLayout")
+        colList.Parent = col
+        colList.Name = "\0"
+        colList.Padding = UD(0, IsMobile and 10 or 8)
+        colList.SortOrder = Enum.SortOrder.LayoutOrder
+        
+        Page.ColumnsData[i] = col
+    end
+
+    Page.Items = Items
+    local Debounce = false
+
+    function Page:Turn(Bool)
+        if Debounce then return end
+        Page.Active = Bool
+        Debounce = true
+        Items["Page"].Visible = Bool
+        Items["Page"].Parent = Bool and Page.Window.Items["Content"] or Library.Holder
+        
+        if Page.Active then
+            Items["Tab"]:Tween(nil, {BackgroundTransparency = 0})
+            navAccent:Tween(nil, {BackgroundTransparency = 0})
+            tw(navDot, {BackgroundColor3 = T.Accent})
+            navLbl.TextColor3 = T.Text
+            Items["Page"].Position = U2(0.04, 0, 0, 0)
+            tw(Items["Page"], {Position = U2(0, 0, 0, 0)}, 0.25)
+        else
+            Items["Tab"]:Tween(nil, {BackgroundTransparency = 1})
+            navAccent:Tween(nil, {BackgroundTransparency = 1})
+            tw(navDot, {BackgroundColor3 = T.TextDim})
+            navLbl.TextColor3 = T.TextMuted
+        end
+        Debounce = false
+    end
+
+    Items["Tab"].MouseButton1Down:Connect(function()
+        for _, v in Page.Window.Pages do
+            if v == Page and Page.Active then return end
+            v:Turn(v == Page)
+        end
+    end)
+
+    if #Page.Window.Pages == 0 then Page:Turn(true) end
+    TIns(Page.Window.Pages, Page)
+
+    return setmetatable(Page, Library.Pages)
+end
+
+Library.Pages = {}
+Library.Pages.__index = Library.Pages
+
+-- Section Creation
+Library.Pages.Section = function(self, Data)
+    Data = Data or {}
+    local Section = {
+        Window = self.Window,
+        Page = self,
+        Name = Data.Name or Data.name or "Section",
+        Side = Data.Side or Data.side or 1,
+        Items = {}
+    }
+    local Items = {}
+    local parent = Section.Page.ColumnsData[Section.Side]
+
+    Items["Section"] = INew("Frame")
+    Items["Section"].Parent = parent
+    Items["Section"].Name = "\0"
+    Items["Section"].Size = U2(1, 0, 0, 30)
+    Items["Section"].BorderSizePixel = 0
+    Items["Section"].AutomaticSize = Enum.AutomaticSize.Y
+    Items["Section"].BackgroundColor3 = T.Surface
+    Corner(Items["Section"], 6)
+    Stroke(Items["Section"], T.Border, 1)
+    Padding(Items["Section"], 0, IsMobile and 12 or 8, 0, 0)
+
+    local hdrH = IsMobile and 32 or 26
+    Items["Header"] = INew("Frame")
+    Items["Header"].Parent = Items["Section"]
+    Items["Header"].Name = "\0"
+    Items["Header"].Size = U2(1, 0, 0, hdrH)
+    Items["Header"].BorderSizePixel = 0
+    Items["Header"].BackgroundColor3 = T.Surface2
+    Corner(Items["Header"], 6)
+    
+    local hdrBg = INew("Frame")
+    hdrBg.Parent = Items["Header"]
+    hdrBg.Name = "\0"
+    hdrBg.Position = U2(0, 0, 0.5, 0)
+    hdrBg.Size = U2(1, 0, 0.5, 0)
+    hdrBg.BorderSizePixel = 0
+    hdrBg.BackgroundColor3 = T.Surface2
+    
+    local hdrSep = INew("Frame")
+    hdrSep.Parent = Items["Header"]
+    hdrSep.Name = "\0"
+    hdrSep.Size = U2(1, 0, 0, 1)
+    hdrSep.Position = U2(0, 0, 1, -1)
+    hdrSep.BorderSizePixel = 0
+    hdrSep.BackgroundColor3 = T.Border
+    
+    local hAccent = INew("Frame")
+    hAccent.Parent = Items["Header"]
+    hAccent.Name = "\0"
+    hAccent.Size = U2(0, 3, 0.5, 0)
+    hAccent.AnchorPoint = V2(0, 0.5)
+    hAccent.Position = U2(0, 8, 0.5, 0)
+    hAccent.BorderSizePixel = 0
+    hAccent.BackgroundColor3 = T.Accent
+    Corner(hAccent, 2)
+    
+    -- Glow on accent bar
+    Stroke(hAccent, T.AccentDark, 2).Transparency = 0.4
+    
+    Items["Text"] = INew("TextLabel")
+    Items["Text"].Parent = Items["Header"]
+    Items["Text"].Name = "\0"
+    Items["Text"].FontFace = Library.Fonts["GothamBold"]
+    Items["Text"].TextColor3 = T.Text
+    Items["Text"].Text = Section.Name
+    Items["Text"].AnchorPoint = V2(0, 0.5)
+    Items["Text"].Size = U2(1, -22, 0, 12)
+    Items["Text"].BackgroundTransparency = 1
+    Items["Text"].Position = U2(0, 17, 0.5, 0)
+    Items["Text"].BorderSizePixel = 0
+    Items["Text"].AutomaticSize = Enum.AutomaticSize.X
+    Items["Text"].TextSize = IsMobile and 12 or 11
+    Items["Text"].TextXAlignment = Enum.TextXAlignment.Left
+    Items["Text"].BackgroundColor3 = FromRGB(255, 255, 255)
+    
+    local contentSep = INew("Frame")
+    contentSep.Parent = Items["Section"]
+    contentSep.Name = "\0"
+    contentSep.Position = U2(0, 8, 0, hdrH + 1)
+    contentSep.Size = U2(1, -16, 0, 1)
+    contentSep.BorderSizePixel = 0
+    contentSep.BackgroundColor3 = T.Border
+    
+    Items["Content"] = INew("Frame")
+    Items["Content"].Parent = Items["Section"]
+    Items["Content"].Name = "\0"
+    Items["Content"].BorderSizePixel = 0
+    Items["Content"].BackgroundTransparency = 1
+    Items["Content"].Position = U2(0, 10, 0, hdrH + 8)
+    Items["Content"].Size = U2(1, -20, 0, 0)
+    Items["Content"].AutomaticSize = Enum.AutomaticSize.Y
+    Items["Content"].BackgroundColor3 = FromRGB(255, 255, 255)
+    List(Items["Content"], Enum.FillDirection.Vertical, IsMobile and 9 or 6)
+
+    Section.Items = Items
+    return setmetatable(Section, Library.Sections)
+end
+
+Library.Sections = {}
+Library.Sections.__index = Library.Sections
+
+-- Toggle
+Library.Sections.Toggle = function(self, Data)
+    Data = Data or {}
+    local Toggle = {
+        Window = self.Window,
+        Page = self.Page,
+        Section = self,
+        Name = Data.Name or Data.name or "Toggle",
+        Flag = Data.Flag or Data.flag or Library:NextFlag(),
+        Default = Data.Default or Data.default or false,
+        Callback = Data.Callback or Data.callback or function() end,
+        Value = false
+    }
+    local rowH = IsMobile and 24 or 18
+    local pillW = IsMobile and 32 or 26
+    local pillH = IsMobile and 16 or 12
+    local thumbSz = IsMobile and 10 or 8
+    local Items = {}
+
+    Items["Row"] = INew("TextButton")
+    Items["Row"].Parent = Toggle.Section.Items["Content"]
+    Items["Row"].Name = "\0"
+    Items["Row"].Text = ""
+    Items["Row"].AutoButtonColor = false
+    Items["Row"].BackgroundTransparency = 1
+    Items["Row"].Size = U2(1, 0, 0, rowH)
+    Items["Row"].BorderSizePixel = 0
+    Items["Row"].BackgroundColor3 = FromRGB(255, 255, 255)
+    Items["Row"].ClipsDescendants = true
+
+    Items["Text"] = INew("TextLabel")
+    Items["Text"].Parent = Items["Row"]
+    Items["Text"].Name = "\0"
+    Items["Text"].FontFace = Library.Font
+    Items["Text"].TextColor3 = T.TextMuted
+    Items["Text"].Text = Toggle.Name
+    Items["Text"].AnchorPoint = V2(0, 0.5)
+    Items["Text"].Position = U2(0, 0, 0.5, 0)
+    Items["Text"].Size = U2(0, 0, 0, 12)
+    Items["Text"].BackgroundTransparency = 1
+    Items["Text"].BorderSizePixel = 0
+    Items["Text"].AutomaticSize = Enum.AutomaticSize.X
+    Items["Text"].TextSize = IsMobile and 13 or 11
+    Items["Text"].TextXAlignment = Enum.TextXAlignment.Left
+    Items["Text"].BackgroundColor3 = FromRGB(255, 255, 255)
+
+    Items["SubElements"] = INew("Frame")
+    Items["SubElements"].Parent = Items["Row"]
+    Items["SubElements"].Name = "\0"
+    Items["SubElements"].AnchorPoint = V2(1, 0.5)
+    Items["SubElements"].Position = U2(1, 0, 0.5, 0)
+    Items["SubElements"].Size = U2(0, 0, 1, 0)
+    Items["SubElements"].ZIndex = 2
+    Items["SubElements"].AutomaticSize = Enum.AutomaticSize.X
+    Items["SubElements"].BackgroundTransparency = 1
+    Items["SubElements"].BorderSizePixel = 0
+    Items["SubElements"].BackgroundColor3 = FromRGB(255, 255, 255)
+    
+    local subList = INew("UIListLayout")
+    subList.Parent = Items["SubElements"]
+    subList.Name = "\0"
+    subList.VerticalAlignment = Enum.VerticalAlignment.Center
+    subList.FillDirection = Enum.FillDirection.Horizontal
+    subList.HorizontalAlignment = Enum.HorizontalAlignment.Right
+    subList.Padding = UD(0, IsMobile and 8 or 6)
+    subList.SortOrder = Enum.SortOrder.LayoutOrder
+
+    local pillTrack = INew("Frame")
+    pillTrack.Parent = Items["SubElements"]
+    pillTrack.Name = "\0"
+    pillTrack.Size = U2(0, pillW, 0, pillH)
+    pillTrack.BorderSizePixel = 0
+    pillTrack.BackgroundColor3 = T.Surface3
+    pillTrack.LayoutOrder = 999
+    Corner(pillTrack, 99)
+    local pillStroke = Stroke(pillTrack, T.Border, 1)
+
+    local thumb = INew("Frame")
+    thumb.Parent = pillTrack
+    thumb.Name = "\0"
+    thumb.Size = U2(0, thumbSz, 0, thumbSz)
+    thumb.AnchorPoint = V2(0, 0.5)
+    thumb.Position = U2(0, 2, 0.5, 0)
+    thumb.BackgroundColor3 = T.TextMuted
+    thumb.BorderSizePixel = 0
+    Corner(thumb, 99)
+
+    Items["Box"] = pillTrack
+    Items["Check"] = thumb
+
+    function Toggle:Get() return Toggle.Value end
+    function Toggle:Set(Value)
+        Toggle.Value = Value
+        Library.Flags[Toggle.Flag] = Value
+        if Toggle.Value then
+            pillTrack:Tween(nil, {BackgroundColor3 = T.AccentDim})
+            tw(pillStroke, {Color = T.Accent})
+            thumb:Tween(TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Position = U2(1, -(thumbSz + 2), 0.5, 0), BackgroundColor3 = T.Accent})
+            Items["Text"].TextColor3 = T.Text
+        else
+            pillTrack:Tween(nil, {BackgroundColor3 = T.Surface3})
+            tw(pillStroke, {Color = T.Border})
+            thumb:Tween(TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Position = U2(0, 2, 0.5, 0), BackgroundColor3 = T.TextMuted})
+            Items["Text"].TextColor3 = T.TextMuted
+        end
+        if Toggle.Callback then Library:SafeCall(Toggle.Callback, Toggle.Value) end
+    end
+
+    function Toggle:Colorpicker(d)
+        d = d or {}
+        return Library:CreateColorpicker({Parent = Items["SubElements"], Page = Toggle.Page, Flag = d.Flag or d.flag or Library:NextFlag(), Section = Toggle.Section, Default = d.Default or d.default or Color3.fromRGB(215, 38, 50), Alpha = d.Alpha or d.alpha or 0, Callback = d.Callback or d.callback or function() end})
+    end
+
+    function Toggle:Keybind(d)
+        d = d or {}
+        return Library:CreateKeybind({Name = Toggle.Name, Parent = Items["SubElements"], Flag = d.Flag or d.flag or Library:NextFlag(), Section = Toggle.Section, Default = d.Default or d.default or Enum.KeyCode.RightShift, Mode = d.Mode or d.mode or "Toggle", Callback = d.Callback or d.callback or function() end})
+    end
+
+    function Toggle:SetVisibility(Bool)
+        Items["Row"].Visible = Bool
+    end
+
+    Items["Row"].MouseEnter:Connect(function()
+        if not Toggle.Value then
+            pillTrack:Tween(nil, {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.5)})
+        end
+    end)
+
+    Items["Row"].MouseLeave:Connect(function()
+        if not Toggle.Value then
+            pillTrack:Tween(nil, {BackgroundColor3 = T.Surface3})
+        end
+    end)
+
+    Items["Row"].MouseButton1Down:Connect(function()
+        -- Ripple effect
+        pcall(function()
+            local r = Instance.new("Frame")
+            r.Parent = Items["Row"]
+            r.AnchorPoint = V2(0.5, 0.5)
+            r.Position = U2(0.5, 0, 0.5, 0)
+            r.Size = U2(0, 0, 0, 0)
+            r.BackgroundColor3 = FromRGB(255, 255, 255)
+            r.BackgroundTransparency = 0.8
+            r.BorderSizePixel = 0
+            r.ZIndex = 10
+            local c = Instance.new("UICorner")
+            c.CornerRadius = UD(0, 99)
+            c.Parent = r
+            TweenService:Create(r, TweenInfo.new(0.4, Enum.EasingStyle.Quart), {Size = U2(1, 0, 1, 0), BackgroundTransparency = 1}):Play()
+            game:GetService("Debris"):AddItem(r, 0.45)
+        end)
+        Toggle:Set(not Toggle.Value)
+    end)
+
+    Toggle:Set(Toggle.Default)
+    Library.SetFlags[Toggle.Flag] = function(v) Toggle:Set(v) end
+    return Toggle
+end
+
+-- Button
+Library.Sections.Button = function(self, Data)
+    Data = Data or {}
+    local Button = {
+        Window = self.Window,
+        Page = self.Page,
+        Section = self,
+        Name = Data.Name or Data.name or "Button",
+        Callback = Data.Callback or Data.callback or function() end
+    }
+    local Items = {}
+    local btnH = IsMobile and 30 or 22
+
+    Items["Button"] = INew("TextButton")
+    Items["Button"].Parent = Button.Section.Items["Content"]
+    Items["Button"].Name = "\0"
+    Items["Button"].FontFace = Library.Font
+    Items["Button"].TextColor3 = T.Text
+    Items["Button"].Text = Button.Name
+    Items["Button"].AutoButtonColor = false
+    Items["Button"].Size = U2(1, 0, 0, btnH)
+    Items["Button"].BorderSizePixel = 0
+    Items["Button"].TextSize = IsMobile and 13 or 11
+    Items["Button"].BackgroundColor3 = T.Surface3
+    Corner(Items["Button"], 4)
+    Stroke(Items["Button"], T.Border, 1)
+
+    function Button:SetVisibility(Bool)
+        Items["Button"].Visible = Bool
+    end
+
+    function Button:Press()
+        Items["Button"]:Tween(nil, {BackgroundColor3 = T.AccentDim, TextColor3 = T.Accent})
+        Library:SafeCall(Button.Callback)
+        task.wait(0.12)
+        Items["Button"]:Tween(nil, {BackgroundColor3 = T.Surface3, TextColor3 = T.Text})
+    end
+
+    Items["Button"].MouseEnter:Connect(function()
+        Items["Button"]:Tween(nil, {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.6), TextColor3 = T.Accent})
+    end)
+
+    Items["Button"].MouseLeave:Connect(function()
+        Items["Button"]:Tween(nil, {BackgroundColor3 = T.Surface3, TextColor3 = T.Text})
+    end)
+
+    Items["Button"].MouseButton1Down:Connect(function()
+        pcall(function()
+            local r = Instance.new("Frame")
+            r.Parent = Items["Button"]
+            r.AnchorPoint = V2(0.5, 0.5)
+            r.Position = U2(0.5, 0, 0.5, 0)
+            r.Size = U2(0, 0, 0, 0)
+            r.BackgroundColor3 = T.Accent
+            r.BackgroundTransparency = 0.7
+            r.BorderSizePixel = 0
+            r.ZIndex = 10
+            local c = Instance.new("UICorner")
+            c.CornerRadius = UD(0, 99)
+            c.Parent = r
+            TweenService:Create(r, TweenInfo.new(0.35, Enum.EasingStyle.Quart), {Size = U2(1, 0, 1, 0), BackgroundTransparency = 1}):Play()
+            game:GetService("Debris"):AddItem(r, 0.4)
+        end)
+        Button:Press()
+    end)
+
+    return Button
+end
+
+-- Slider
+Library.Sections.Slider = function(self, Data)
+    Data = Data or {}
+    local Slider = {
+        Window = self.Window,
+        Page = self.Page,
+        Section = self,
+        Name = Data.Name or Data.name or "Slider",
+        Flag = Data.Flag or Data.flag or Library:NextFlag(),
+        Min = Data.Min or Data.min or 0,
+        Decimals = Data.Decimals or Data.decimals or 1,
+        Suffix = Data.Suffix or Data.suffix or "",
+        Max = Data.Max or Data.max or 100,
+        Default = Data.Default or Data.default or 0,
+        Callback = Data.Callback or Data.callback or function() end,
+        Value = 0,
+        Sliding = false
+    }
+    local Items = {}
+    local containerH = IsMobile and 38 or 30
+    local trackH = IsMobile and 12 or 8
+
+    Items["Container"] = INew("Frame")
+    Items["Container"].Parent = Slider.Section.Items["Content"]
+    Items["Container"].Name = "\0"
+    Items["Container"].BackgroundTransparency = 1
+    Items["Container"].Size = U2(1, 0, 0, containerH)
+    Items["Container"].BorderSizePixel = 0
+    Items["Container"].BackgroundColor3 = FromRGB(255, 255, 255)
+
+    local topRow = INew("Frame")
+    topRow.Parent = Items["Container"]
+    topRow.Name = "\0"
+    topRow.BackgroundTransparency = 1
+    topRow.Size = U2(1, 0, 0, 13)
+    topRow.BorderSizePixel = 0
+    topRow.BackgroundColor3 = FromRGB(255, 255, 255)
+
+    Items["Text"] = INew("TextLabel")
+    Items["Text"].Parent = topRow
+    Items["Text"].Name = "\0"
+    Items["Text"].FontFace = Library.Font
+    Items["Text"].TextColor3 = T.TextMuted
+    Items["Text"].Text = Slider.Name
+    Items["Text"].BackgroundTransparency = 1
+    Items["Text"].Size = U2(0, 0, 1, 0)
+    Items["Text"].AutomaticSize = Enum.AutomaticSize.X
+    Items["Text"].BorderSizePixel = 0
+    Items["Text"].TextSize = IsMobile and 12 or 11
+    Items["Text"].BackgroundColor3 = FromRGB(255, 255, 255)
+
+    Items["Value"] = INew("TextBox")
+    Items["Value"].Parent = topRow
+    Items["Value"].Name = "\0"
+    Items["Value"].FontFace = Library.Font
+    Items["Value"].Active = false
+    Items["Value"].TextColor3 = T.Accent
+    Items["Value"].TextSize = IsMobile and 11 or 10
+    Items["Value"].Size = U2(0, 0, 1, 0)
+    Items["Value"].AnchorPoint = V2(1, 0)
+    Items["Value"].Position = U2(1, 0, 0, 0)
+    Items["Value"].AutomaticSize = Enum.AutomaticSize.X
+    Items["Value"].BackgroundTransparency = 1
+    Items["Value"].BorderSizePixel = 0
+    Items["Value"].Text = "0"
+    Items["Value"].Selectable = false
+    Items["Value"].ClearTextOnFocus = false
+    Items["Value"].BackgroundColor3 = FromRGB(255, 255, 255)
+    Items["Value"].TextXAlignment = Enum.TextXAlignment.Right
+
+    Items["Track"] = INew("TextButton")
+    Items["Track"].Parent = Items["Container"]
+    Items["Track"].Name = "\0"
+    Items["Track"].Text = ""
+    Items["Track"].AutoButtonColor = false
+    Items["Track"].AnchorPoint = V2(0, 1)
+    Items["Track"].Position = U2(0, 0, 1, 0)
+    Items["Track"].Size = U2(1, 0, 0, trackH)
+    Items["Track"].BorderSizePixel = 0
+    Items["Track"].BackgroundColor3 = T.Surface3
+    Corner(Items["Track"], 99)
+    Stroke(Items["Track"], T.Border, 1)
+
+    Items["Fill"] = INew("Frame")
+    Items["Fill"].Parent = Items["Track"]
+    Items["Fill"].Name = "\0"
+    Items["Fill"].Position = U2(0, 1, 0, 1)
+    Items["Fill"].Size = U2(0.5, 0, 1, -2)
+    Items["Fill"].BorderSizePixel = 0
+    Items["Fill"].BackgroundColor3 = T.Accent
+    Corner(Items["Fill"], 99)
+
+    -- Slider thumb dot
+    local sThumb = INew("Frame")
+    sThumb.Parent = Items["Track"]
+    sThumb.Name = "\0"
+    sThumb.Size = U2(0, trackH + 3, 0, trackH + 3)
+    sThumb.AnchorPoint = V2(0.5, 0.5)
+    sThumb.Position = U2(0, 0, 0.5, 0)
+    sThumb.BackgroundColor3 = T.Text
+    sThumb.BorderSizePixel = 0
+    Corner(sThumb, 99)
+    Stroke(sThumb, T.Accent, 1.5)
+
+    Items["Track"].MouseEnter:Connect(function()
+        Items["Track"]:Tween(nil, {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.5)})
+    end)
+
+    Items["Track"].MouseLeave:Connect(function()
+        Items["Track"]:Tween(nil, {BackgroundColor3 = T.Surface3})
+    end)
+
+    function Slider:Get() return Slider.Value end
+    function Slider:Set(Value)
+        Slider.Value = Clamp(Library:Round(Value, Slider.Decimals), Slider.Min, Slider.Max)
+        Library.Flags[Slider.Flag] = Slider.Value
+        
+        local pct = (Slider.Value - Slider.Min) / (Slider.Max - Slider.Min)
+        Items["Fill"]:Tween(TweenInfo.new(0.1, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Size = U2(pct, -2, 1, -2)})
+        sThumb:Tween(TweenInfo.new(0.07, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Position = U2(pct, 0, 0.5, 0)})
+        Items["Value"].Text = SFormat("%s%s", Slider.Value, Slider.Suffix)
+        Items["Fill"].Visible = Slider.Value > Slider.Min
+        if Slider.Callback then Library:SafeCall(Slider.Callback, Slider.Value) end
+    end
+
+    local function GetSlideX(Input)
+        return (Input.Position.X - Items["Track"].AbsolutePosition.X) / Items["Track"].AbsoluteSize.X
+    end
+
+    Items["Track"].InputBegan:Connect(function(Input)
+        if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+            Slider.Sliding = true
+            sThumb:Tween(TweenInfo.new(0.15, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = U2(0, trackH + 6, 0, trackH + 6)})
+            Slider:Set(((Slider.Max - Slider.Min) * GetSlideX(Input)) + Slider.Min)
+        end
+    end)
+
+    Items["Track"].InputEnded:Connect(function(Input)
+        if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+            Slider.Sliding = false
+            sThumb:Tween(TweenInfo.new(0.15, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = U2(0, trackH + 3, 0, trackH + 3)})
+        end
+    end)
+
+    Library:Connect(UserInputService.InputChanged, function(Input)
+        if (Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch) and Slider.Sliding then
+            Slider:Set(((Slider.Max - Slider.Min) * GetSlideX(Input)) + Slider.Min)
+        end
+    end)
+
+    if Slider.Default then Slider:Set(Slider.Default) end
+    Library.SetFlags[Slider.Flag] = function(v) Slider:Set(v) end
+
+    return Slider
+end
+
+-- Dropdown
+Library.Sections.Dropdown = function(self, Data)
+    Data = Data or {}
+    local Dropdown = {
+        Window = self.Window,
+        Page = self.Page,
+        Section = self,
+        Name = Data.Name or Data.name or "Dropdown",
+        Flag = Data.Flag or Data.flag or Library:NextFlag(),
+        Items = Data.Items or Data.items or Data.Options or Data.options or {},
+        Default = Data.Default or Data.default or nil,
+        MaxSize = Data.MaxSize or Data.maxsize or (IsMobile and 120 or 80),
+        Callback = Data.Callback or Data.callback or function() end,
+        Multi = Data.Multi or Data.multi or false,
+        Options = {},
+        Value = {},
+        IsOpen = false
+    }
+    local Items = {}
+    local btnH = IsMobile and 24 or 18
+
+    local wrapper = INew("Frame")
+    wrapper.Parent = Dropdown.Section.Items["Content"]
+    wrapper.Name = "\0"
+    wrapper.BackgroundTransparency = 1
+    wrapper.Size = U2(1, 0, 0, 0)
+    wrapper.BorderSizePixel = 0
+    wrapper.AutomaticSize = Enum.AutomaticSize.Y
+
+    Items["Container"] = wrapper
+
+    Items["Text"] = INew("TextLabel")
+    Items["Text"].Parent = wrapper
+    Items["Text"].Name = "\0"
+    Items["Text"].FontFace = Library.Font
+    Items["Text"].TextColor3 = T.TextMuted
+    Items["Text"].Text = Dropdown.Name
+    Items["Text"].BackgroundTransparency = 1
+    Items["Text"].Size = U2(1, 0, 0, 13)
+    Items["Text"].BorderSizePixel = 0
+    Items["Text"].TextSize = IsMobile and 12 or 11
+    Items["Text"].BackgroundColor3 = FromRGB(255, 255, 255)
+    Items["Text"].TextXAlignment = Enum.TextXAlignment.Left
+
+    Items["Button"] = INew("TextButton")
+    Items["Button"].Parent = wrapper
+    Items["Button"].Name = "\0"
+    Items["Button"].Text = ""
+    Items["Button"].AutoButtonColor = false
+    Items["Button"].Position = U2(0, 0, 0, 16)
+    Items["Button"].Size = U2(1, 0, 0, btnH)
+    Items["Button"].BorderSizePixel = 0
+    Items["Button"].BackgroundColor3 = T.Surface3
+    Corner(Items["Button"], 4)
+
+    Items["Selected"] = INew("TextLabel")
+    Items["Selected"].Parent = Items["Button"]
+    Items["Selected"].Name = "\0"
+    Items["Selected"].FontFace = Library.Font
+    Items["Selected"].TextColor3 = T.TextMuted
+    Items["Selected"].Text = "-"
+    Items["Selected"].AnchorPoint = V2(0, 0.5)
+    Items["Selected"].Size = U2(1, -8, 0, btnH)
+    Items["Selected"].BackgroundTransparency = 1
+    Items["Selected"].TextXAlignment = Enum.TextXAlignment.Left
+    Items["Selected"].Position = U2(0, 8, 0.5, 0)
+    Items["Selected"].BorderSizePixel = 0
+    Items["Selected"].TextSize = IsMobile and 12 or 10
+    Items["Selected"].BackgroundColor3 = FromRGB(255, 255, 255)
+
+    -- Arrow indicator
+    local ddArrow = INew("TextLabel")
+    ddArrow.Parent = Items["Button"]
+    ddArrow.Name = "\0"
+    ddArrow.Text = "v"
+    ddArrow.FontFace = Library.Font
+    ddArrow.TextSize = 10
+    ddArrow.TextColor3 = T.TextDim
+    ddArrow.BackgroundTransparency = 1
+    ddArrow.AnchorPoint = V2(1, 0.5)
+    ddArrow.Position = U2(1, -6, 0.5, 0)
+    ddArrow.Size = U2(0, 10, 0, 10)
+    ddArrow.BorderSizePixel = 0
+
+    local listFrame = INew("Frame")
+    listFrame.Parent = wrapper
+    listFrame.Name = "\0"
+    listFrame.BackgroundColor3 = T.Surface2
+    listFrame.BorderSizePixel = 0
+    listFrame.Position = U2(0, 0, 0, 16 + btnH + 2)
+    listFrame.Size = U2(1, 0, 0, 0)
+    listFrame.Visible = false
+    listFrame.AutomaticSize = Enum.AutomaticSize.Y
+    listFrame.BackgroundTransparency = 1
+    Corner(listFrame, 4)
+    Stroke(listFrame, T.Border, 1)
+    Padding(listFrame, 4, 4, 4, 4)
+    List(listFrame, Enum.FillDirection.Vertical, 2)
+
+    Items["OptionHolder"] = listFrame
+    Items["Holder"] = listFrame
+
+    Items["Button"].MouseEnter:Connect(function()
+        Items["Button"]:Tween(nil, {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.5)})
+    end)
+
+    Items["Button"].MouseLeave:Connect(function()
+        Items["Button"]:Tween(nil, {BackgroundColor3 = T.Surface3})
+    end)
+
+    function Dropdown:Get() return Dropdown.Value end
+    function Dropdown:Set(Option)
+        if Data.Multi then
+            if type(Option) ~= "table" then return end
+            Dropdown.Value = Option
+            Library.Flags[Dropdown.Flag] = Option
+            for _, v in Option do
+                local od = Dropdown.Options[v]
+                if od then od.Selected = true; od:Toggle("Active") end
+            end
+            Items["Selected"].Text = #Option > 0 and TConcat(Option, ", ") or "-"
+        else
+            if not Dropdown.Options[Option] then return end
+            Dropdown.Value = Option
+            Library.Flags[Dropdown.Flag] = Option
+            for _, v in Dropdown.Options do
+                v.Selected = (v.Name == Option)
+                v:Toggle(v.Name == Option and "Active" or "Inactive")
+            end
+            Items["Selected"].Text = Option
+        end
+        if Dropdown.Callback then Library:SafeCall(Dropdown.Callback, Dropdown.Value) end
+    end
+
+    function Dropdown:SetOpen(Bool)
+        Dropdown.IsOpen = Bool
+        listFrame.Visible = Bool
+        listFrame.BackgroundTransparency = Bool and 0 or 1
+        tw(ddArrow, {TextColor3 = Bool and T.Accent or T.TextDim})
+        if Bool then
+            for _, v in Library.OpenFrames do if v ~= Dropdown then v:SetOpen(false) end end
+            Library.OpenFrames[Dropdown] = Dropdown
+        else
+            Library.OpenFrames[Dropdown] = nil
+        end
+    end
+
+    function Dropdown:Add(Option)
+        local first = next(Dropdown.Options) == nil
+        local optionH = IsMobile and 24 or 17
+
+        local btn = INew("TextButton")
+        btn.Parent = listFrame
+        btn.Name = "\0"
+        btn.FontFace = Library.Font
+        btn.Text = ""
+        btn.AutoButtonColor = false
+        btn.BackgroundTransparency = 1
+        btn.Size = U2(1, 0, 0, optionH)
+        btn.BorderSizePixel = 0
+        btn.TextSize = IsMobile and 13 or 12
+        btn.BackgroundColor3 = T.Surface3
+        Corner(btn, 3)
+
+        local liner = INew("Frame")
+        liner.Parent = btn
+        liner.Name = "\0"
+        liner.BackgroundTransparency = 1
+        liner.Size = U2(0, 2, 0.6, 0)
+        liner.AnchorPoint = V2(0, 0.5)
+        liner.Position = U2(0, 3, 0.5, 0)
+        liner.BorderSizePixel = 0
+        liner.BackgroundColor3 = T.Accent
+        Corner(liner, 2)
+
+        local txt = INew("TextLabel")
+        txt.Parent = btn
+        txt.Name = "\0"
+        txt.FontFace = Library.Font
+        txt.TextColor3 = T.TextMuted
+        txt.Text = Option
+        txt.Size = U2(1, -12, 0, optionH)
+        txt.AnchorPoint = V2(0, 0.5)
+        txt.BackgroundTransparency = 1
+        txt.Position = U2(0, 10, 0.5, 0)
+        txt.AutomaticSize = Enum.AutomaticSize.X
+        txt.BorderSizePixel = 0
+        txt.TextSize = IsMobile and 12 or 10
+        txt.BackgroundColor3 = FromRGB(255, 255, 255)
+        txt.TextXAlignment = Enum.TextXAlignment.Left
+
+        local od = {Button = btn, Selected = false, Name = Option, Text = txt, Liner = liner, IsFirstOption = first}
+        function od:Toggle(Status)
+            if Status == "Active" then
+                liner.BackgroundTransparency = 0
+                txt.TextColor3 = T.Accent
+                txt.TextTransparency = 0
+                btn.BackgroundTransparency = 0
+            else
+                liner.BackgroundTransparency = 1
+                txt.TextColor3 = T.TextMuted
+                txt.TextTransparency = 0.3
+                btn.BackgroundTransparency = 1
+            end
+        end
+
+        btn.MouseButton1Click:Connect(function()
+            if not Data.Multi then
+                for _, v in Dropdown.Options do
+                    v.Selected = false
+                    v:Toggle("Inactive")
+                end
+                od.Selected = true
+                od:Toggle("Active")
+                Dropdown.Value = od.Name
+                Library.Flags[Dropdown.Flag] = od.Name
+                Items["Selected"].Text = od.Name
+                Dropdown:SetOpen(false)
+            else
+                od.Selected = not od.Selected
+                local idx = TFind(Dropdown.Value or {}, od.Name)
+                if idx then
+                    TRem(Dropdown.Value, idx)
+                    od:Toggle("Inactive")
+                else
+                    Dropdown.Value = Dropdown.Value or {}
+                    TIns(Dropdown.Value, od.Name)
+                    od:Toggle("Active")
+                end
+                Library.Flags[Dropdown.Flag] = Dropdown.Value
+                Items["Selected"].Text = #(Dropdown.Value or {}) > 0 and TConcat(Dropdown.Value, ", ") or "-"
+            end
+            if Dropdown.Callback then Library:SafeCall(Dropdown.Callback, Dropdown.Value) end
+        end)
+
+        Dropdown.Options[od.Name] = od
+        return od
+    end
+
+    function Dropdown:Remove(Option)
+        local od = Dropdown.Options[Option]
+        if od then od.Button:Destroy(); Dropdown.Options[Option] = nil end
+    end
+
+    function Dropdown:Refresh(List2)
+        for _, v in Dropdown.Options do Dropdown:Remove(v.Name) end
+        for _, v in List2 do Dropdown:Add(v) end
+    end
+
+    for _, v in Dropdown.Items do Dropdown:Add(v) end
+
+    Items["Button"].MouseButton1Click:Connect(function() Dropdown:SetOpen(not Dropdown.IsOpen) end)
+    Library.SetFlags[Dropdown.Flag] = function(v) Dropdown:Set(v) end
+
+    if Dropdown.Default then
+        Dropdown:Set(Dropdown.Default)
+    else
+        for _, v in Dropdown.Options do if v.IsFirstOption then Dropdown:Set(v.Name); break end end
+    end
+
+    return Dropdown
+end
+
+-- Label
+Library.Sections.Label = function(self, Name)
+    local Label = {
+        Window = self.Window,
+        Page = self.Page,
+        Section = self,
+        Name = Name or "Label"
+    }
+    local Items = {}
+
+    Items["Row"] = INew("Frame")
+    Items["Row"].Parent = Label.Section.Items["Content"]
+    Items["Row"].Name = "\0"
+    Items["Row"].BackgroundTransparency = 1
+    Items["Row"].Size = U2(1, 0, 0, IsMobile and 20 or 15)
+    Items["Row"].BorderSizePixel = 0
+    Items["Row"].BackgroundColor3 = FromRGB(255, 255, 255)
+
+    Items["Text"] = INew("TextLabel")
+    Items["Text"].Parent = Items["Row"]
+    Items["Text"].Name = "\0"
+    Items["Text"].FontFace = Library.Font
+    Items["Text"].TextColor3 = T.TextMuted
+    Items["Text"].Text = Label.Name
+    Items["Text"].BackgroundTransparency = 1
+    Items["Text"].Size = U2(0, 0, 1, 0)
+    Items["Text"].AutomaticSize = Enum.AutomaticSize.X
+    Items["Text"].BorderSizePixel = 0
+    Items["Text"].TextSize = IsMobile and 12 or 11
+    Items["Text"].BackgroundColor3 = FromRGB(255, 255, 255)
+    Items["Text"].TextXAlignment = Enum.TextXAlignment.Left
+
+    Items["SubElements"] = INew("Frame")
+    Items["SubElements"].Parent = Items["Row"]
+    Items["SubElements"].Name = "\0"
+    Items["SubElements"].AnchorPoint = V2(1, 0.5)
+    Items["SubElements"].Position = U2(1, 0, 0.5, 0)
+    Items["SubElements"].Size = U2(0, 0, 1, 0)
+    Items["SubElements"].ZIndex = 2
+    Items["SubElements"].AutomaticSize = Enum.AutomaticSize.X
+    Items["SubElements"].BackgroundTransparency = 1
+    Items["SubElements"].BorderSizePixel = 0
+    Items["SubElements"].BackgroundColor3 = FromRGB(255, 255, 255)
+    
+    local subList = INew("UIListLayout")
+    subList.Parent = Items["SubElements"]
+    subList.Name = "\0"
+    subList.VerticalAlignment = Enum.VerticalAlignment.Center
+    subList.FillDirection = Enum.FillDirection.Horizontal
+    subList.HorizontalAlignment = Enum.HorizontalAlignment.Right
+    subList.Padding = UD(0, IsMobile and 8 or 6)
+    subList.SortOrder = Enum.SortOrder.LayoutOrder
+
+    function Label:SetText(Text)
+        Items["Text"].Text = tostring(Text)
+    end
+
+    function Label:SetVisibility(Bool)
+        Items["Row"].Visible = Bool
+    end
+
+    function Label:Colorpicker(d)
+        d = d or {}
+        return Library:CreateColorpicker({Parent = Items["SubElements"], Page = Label.Page, Flag = d.Flag or d.flag or Library:NextFlag(), Section = Label.Section, Default = d.Default or d.default or Color3.fromRGB(215, 38, 50), Alpha = d.Alpha or d.alpha or 0, Callback = d.Callback or d.callback or function() end})
+    end
+
+    function Label:Keybind(d)
+        d = d or {}
+        return Library:CreateKeybind({Name = d.Name or d.name or "Keybind", Parent = Items["SubElements"], Flag = d.Flag or d.flag or Library:NextFlag(), Section = Label.Section, Default = d.Default or d.default or Enum.KeyCode.RightShift, Mode = d.Mode or d.mode or "Toggle", Callback = d.Callback or d.callback or function() end})
+    end
+
+    return Label
+end
+
+-- Textbox
+Library.Sections.Textbox = function(self, Data)
+    Data = Data or {}
+    local Textbox = {
+        Window = self.Window,
+        Page = self.Page,
+        Section = self,
+        Name = Data.Name or Data.name or "Textbox",
+        Flag = Data.Flag or Data.flag or Library:NextFlag(),
+        Default = Data.Default or Data.default or "",
+        Callback = Data.Callback or Data.callback or function() end,
+        Placeholder = Data.Placeholder or Data.placeholder or "...",
+        Finished = Data.Finished or Data.finished or false,
+        Numeric = Data.Numeric or Data.numeric or false,
+        Value = ""
+    }
+    local Items = {}
+    local rowH = IsMobile and 26 or 19
+
+    Items["Row"] = INew("Frame")
+    Items["Row"].Parent = Textbox.Section.Items["Content"]
+    Items["Row"].Name = "\0"
+    Items["Row"].BackgroundTransparency = 1
+    Items["Row"].Size = U2(1, 0, 0, rowH)
+    Items["Row"].BorderSizePixel = 0
+    Items["Row"].BackgroundColor3 = FromRGB(255, 255, 255)
+
+    Items["Input"] = INew("TextBox")
+    Items["Input"].Parent = Items["Row"]
+    Items["Input"].Name = "\0"
+    Items["Input"].FontFace = Library.Font
+    Items["Input"].CursorPosition = -1
+    Items["Input"].TextColor3 = T.Text
+    Items["Input"].Size = U2(0.58, 0, 1, 0)
+    Items["Input"].BorderSizePixel = 0
+    Items["Input"].PlaceholderColor3 = T.TextMuted
+    Items["Input"].TextXAlignment = Enum.TextXAlignment.Left
+    Items["Input"].PlaceholderText = Textbox.Placeholder
+    Items["Input"].TextSize = IsMobile and 12 or 10
+    Items["Input"].BackgroundColor3 = T.Surface3
+    Corner(Items["Input"], 4)
+    Stroke(Items["Input"], T.Border, 1)
+    Padding(Items["Input"], 0, 0, 6, 0)
+
+    Items["Label"] = INew("TextLabel")
+    Items["Label"].Parent = Items["Row"]
+    Items["Label"].Name = "\0"
+    Items["Label"].FontFace = Library.Font
+    Items["Label"].TextColor3 = T.TextMuted
+    Items["Label"].Text = Textbox.Name
+    Items["Label"].AnchorPoint = V2(1, 0.5)
+    Items["Label"].Size = U2(0, 0, 0, 13)
+    Items["Label"].BackgroundTransparency = 1
+    Items["Label"].Position = U2(1, 0, 0.5, 0)
+    Items["Label"].AutomaticSize = Enum.AutomaticSize.X
+    Items["Label"].BorderSizePixel = 0
+    Items["Label"].TextSize = IsMobile and 12 or 11
+    Items["Label"].BackgroundColor3 = FromRGB(255, 255, 255)
+
+    Items["Input"].MouseEnter:Connect(function()
+        Items["Input"]:Tween(nil, {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.5)})
+    end)
+
+    Items["Input"].MouseLeave:Connect(function()
+        Items["Input"]:Tween(nil, {BackgroundColor3 = T.Surface3})
+    end)
+
+    -- Focus border color change
+    Items["Input"].Focused:Connect(function()
+        tw(Items["Input"]:FindFirstChildOfClass("UIStroke") or INew("UIStroke"), {Color = T.Accent})
+    end)
+
+    Items["Input"].FocusLost:Connect(function()
+        tw(Items["Input"]:FindFirstChildOfClass("UIStroke") or INew("UIStroke"), {Color = T.Border})
+    end)
+
+    function Textbox:Get() return Textbox.Value end
+    function Textbox:SetVisibility(Bool) Items["Row"].Visible = Bool end
+    function Textbox:Set(Value)
+        if Textbox.Numeric then if (not tonumber(Value)) and SLen(tostring(Value)) > 0 then Value = Textbox.Value end end
+        Textbox.Value = Value
+        Items["Input"].Text = Value
+        Library.Flags[Textbox.Flag] = Value
+        if Textbox.Callback then Library:SafeCall(Textbox.Callback, Textbox.Value) end
+    end
+
+    if Textbox.Finished then
+        Items["Input"].FocusLost:Connect(function(enter)
+            if enter then Textbox:Set(Items["Input"].Text) end
+        end)
+    else
+        Items["Input"]:GetPropertyChangedSignal("Text"):Connect(function()
+            Textbox:Set(Items["Input"].Text)
+        end)
+    end
+
+    if Textbox.Default then Textbox:Set(Textbox.Default) end
+    Library.SetFlags[Textbox.Flag] = function(v) Textbox:Set(v) end
+
+    return Textbox
+end
+
+-- Stubs for colorpicker, keybind, watermark, etc.
+Library.CreateColorpicker = function(self, Data) return {} end
+Library.CreateKeybind = function(self, Data) return {} end
+Library.Watermark = function(self, Name) return {} end
+Library.KeybindList = function(self) return {} end
+Library.ModeratorList = function(self) return {} end
+Library.Notification = function(self, Name, Duration) end
+Library.CreateMobileToggle = function(self, Window) return {} end
+Library.CreateSettingsPage = function(self, Window, KeybindList, Watermark, ModeratorList) end
+Library.ArmorViewer = function(self) return {} end
+Library.TargetHud = function(self) return {} end
+
+return Library
