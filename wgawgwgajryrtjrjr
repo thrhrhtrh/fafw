@@ -611,15 +611,15 @@ Library.Page = function(self, Data)
         Items["Page"].Parent = Bool and Page.Window.Items["Content"] or Library.Holder
         
         if Page.Active then
-            Items["Tab"]:Tween(nil, {BackgroundTransparency = 0})
-            navAccent:Tween(nil, {BackgroundTransparency = 0})
+            tw(Items["Tab"], {BackgroundTransparency = 0})
+            tw(navAccent, {BackgroundTransparency = 0})
             tw(navDot, {BackgroundColor3 = T.Accent})
             navLbl.TextColor3 = T.Text
             Items["Page"].Position = U2(0.04, 0, 0, 0)
             tw(Items["Page"], {Position = U2(0, 0, 0, 0)}, 0.25)
         else
-            Items["Tab"]:Tween(nil, {BackgroundTransparency = 1})
-            navAccent:Tween(nil, {BackgroundTransparency = 1})
+            tw(Items["Tab"], {BackgroundTransparency = 1})
+            tw(navAccent, {BackgroundTransparency = 1})
             tw(navDot, {BackgroundColor3 = T.TextDim})
             navLbl.TextColor3 = T.TextMuted
         end
@@ -841,14 +841,14 @@ Library.Sections.Toggle = function(self, Data)
         Toggle.Value = Value
         Library.Flags[Toggle.Flag] = Value
         if Toggle.Value then
-            pillTrack:Tween(nil, {BackgroundColor3 = T.AccentDim})
+            tw(pillTrack, {BackgroundColor3 = T.AccentDim})
             tw(pillStroke, {Color = T.Accent})
-            thumb:Tween(TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Position = U2(1, -(thumbSz + 2), 0.5, 0), BackgroundColor3 = T.Accent})
+            TweenService:Create(thumb, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Position = U2(1, -(thumbSz + 2), 0.5, 0), BackgroundColor3 = T.Accent}):Play()
             Items["Text"].TextColor3 = T.Text
         else
-            pillTrack:Tween(nil, {BackgroundColor3 = T.Surface3})
+            tw(pillTrack, {BackgroundColor3 = T.Surface3})
             tw(pillStroke, {Color = T.Border})
-            thumb:Tween(TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Position = U2(0, 2, 0.5, 0), BackgroundColor3 = T.TextMuted})
+            TweenService:Create(thumb, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Position = U2(0, 2, 0.5, 0), BackgroundColor3 = T.TextMuted}):Play()
             Items["Text"].TextColor3 = T.TextMuted
         end
         if Toggle.Callback then Library:SafeCall(Toggle.Callback, Toggle.Value) end
@@ -870,13 +870,13 @@ Library.Sections.Toggle = function(self, Data)
 
     Items["Row"].MouseEnter:Connect(function()
         if not Toggle.Value then
-            pillTrack:Tween(nil, {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.5)})
+            tw(pillTrack, {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.5)})
         end
     end)
 
     Items["Row"].MouseLeave:Connect(function()
         if not Toggle.Value then
-            pillTrack:Tween(nil, {BackgroundColor3 = T.Surface3})
+            tw(pillTrack, {BackgroundColor3 = T.Surface3})
         end
     end)
 
@@ -938,18 +938,18 @@ Library.Sections.Button = function(self, Data)
     end
 
     function Button:Press()
-        Items["Button"]:Tween(nil, {BackgroundColor3 = T.AccentDim, TextColor3 = T.Accent})
+        tw(Items["Button"], {BackgroundColor3 = T.AccentDim, TextColor3 = T.Accent})
         Library:SafeCall(Button.Callback)
         task.wait(0.12)
-        Items["Button"]:Tween(nil, {BackgroundColor3 = T.Surface3, TextColor3 = T.Text})
+        tw(Items["Button"], {BackgroundColor3 = T.Surface3, TextColor3 = T.Text})
     end
 
     Items["Button"].MouseEnter:Connect(function()
-        Items["Button"]:Tween(nil, {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.6), TextColor3 = T.Accent})
+        tw(Items["Button"], {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.6), TextColor3 = T.Accent})
     end)
 
     Items["Button"].MouseLeave:Connect(function()
-        Items["Button"]:Tween(nil, {BackgroundColor3 = T.Surface3, TextColor3 = T.Text})
+        tw(Items["Button"], {BackgroundColor3 = T.Surface3, TextColor3 = T.Text})
     end)
 
     Items["Button"].MouseButton1Down:Connect(function()
@@ -1080,11 +1080,11 @@ Library.Sections.Slider = function(self, Data)
     Stroke(sThumb, T.Accent, 1.5)
 
     Items["Track"].MouseEnter:Connect(function()
-        Items["Track"]:Tween(nil, {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.5)})
+        tw(Items["Track"], {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.5)})
     end)
 
     Items["Track"].MouseLeave:Connect(function()
-        Items["Track"]:Tween(nil, {BackgroundColor3 = T.Surface3})
+        tw(Items["Track"], {BackgroundColor3 = T.Surface3})
     end)
 
     function Slider:Get() return Slider.Value end
@@ -1093,8 +1093,8 @@ Library.Sections.Slider = function(self, Data)
         Library.Flags[Slider.Flag] = Slider.Value
         
         local pct = (Slider.Value - Slider.Min) / (Slider.Max - Slider.Min)
-        Items["Fill"]:Tween(TweenInfo.new(0.1, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Size = U2(pct, -2, 1, -2)})
-        sThumb:Tween(TweenInfo.new(0.07, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Position = U2(pct, 0, 0.5, 0)})
+        TweenService:Create(Items["Fill"], TweenInfo.new(0.1, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Size = U2(pct, -2, 1, -2)}):Play()
+        TweenService:Create(sThumb, TweenInfo.new(0.07, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {Position = U2(pct, 0, 0.5, 0)}):Play()
         Items["Value"].Text = SFormat("%s%s", Slider.Value, Slider.Suffix)
         Items["Fill"].Visible = Slider.Value > Slider.Min
         if Slider.Callback then Library:SafeCall(Slider.Callback, Slider.Value) end
@@ -1107,7 +1107,7 @@ Library.Sections.Slider = function(self, Data)
     Items["Track"].InputBegan:Connect(function(Input)
         if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
             Slider.Sliding = true
-            sThumb:Tween(TweenInfo.new(0.15, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = U2(0, trackH + 6, 0, trackH + 6)})
+            TweenService:Create(sThumb, TweenInfo.new(0.15, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = U2(0, trackH + 6, 0, trackH + 6)}):Play()
             Slider:Set(((Slider.Max - Slider.Min) * GetSlideX(Input)) + Slider.Min)
         end
     end)
@@ -1115,7 +1115,7 @@ Library.Sections.Slider = function(self, Data)
     Items["Track"].InputEnded:Connect(function(Input)
         if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
             Slider.Sliding = false
-            sThumb:Tween(TweenInfo.new(0.15, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = U2(0, trackH + 3, 0, trackH + 3)})
+            TweenService:Create(sThumb, TweenInfo.new(0.15, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size = U2(0, trackH + 3, 0, trackH + 3)}):Play()
         end
     end)
 
@@ -1234,11 +1234,11 @@ Library.Sections.Dropdown = function(self, Data)
     Items["Holder"] = listFrame
 
     Items["Button"].MouseEnter:Connect(function()
-        Items["Button"]:Tween(nil, {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.5)})
+        tw(Items["Button"], {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.5)})
     end)
 
     Items["Button"].MouseLeave:Connect(function()
-        Items["Button"]:Tween(nil, {BackgroundColor3 = T.Surface3})
+        tw(Items["Button"], {BackgroundColor3 = T.Surface3})
     end)
 
     function Dropdown:Get() return Dropdown.Value end
@@ -1528,11 +1528,11 @@ Library.Sections.Textbox = function(self, Data)
     Items["Label"].BackgroundColor3 = FromRGB(255, 255, 255)
 
     Items["Input"].MouseEnter:Connect(function()
-        Items["Input"]:Tween(nil, {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.5)})
+        tw(Items["Input"], {BackgroundColor3 = Library:GetLighterColor(T.Surface3, 1.5)})
     end)
 
     Items["Input"].MouseLeave:Connect(function()
-        Items["Input"]:Tween(nil, {BackgroundColor3 = T.Surface3})
+        tw(Items["Input"], {BackgroundColor3 = T.Surface3})
     end)
 
     -- Focus border color change
